@@ -1,0 +1,3 @@
+import { BaseApiKeyRequestDto } from './base.api-key-request.dto';
+
+export class CreateApiKeyDto extends BaseApiKeyRequestDto {}

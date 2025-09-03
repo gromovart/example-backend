@@ -1,0 +1,56 @@
+version: '3.9'
+
+services:
+  postgres:
+    container_name: bitbot_db
+    image: postgres:12
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-root}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: bitbot_proxy
+      PGDATA: /data/postgres
+    volumes:
+      - ./postgres_data:/data/postgres
+    ports:
+      - "127.0.0.1:5432:5432"
+    networks:
+      - wallert-network
+    restart: unless-stopped
+
+  wallertapi:
+    container_name: wallertapi
+    image: ${WALLERTAPI_IMAGE:-latest}
+    depends_on:
+      - postgres
+    command: sh -c "yarn sequelize-cli db:migrate && yarn run start:prod"
+    environment:
+#      DATABASE_URL:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: ${POSTGRES_USER:-root}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: bitbot_proxy
+      POSTGRES_LOCAL: "true"
+      CRYSTAL_API_TOKEN: ${CRYSTAL_API_TOKEN}
+      JWT_SECRET: ${JWT_SECRET}
+      BASE_API_URL: ${BASE_API_URL}
+    ports:
+      - "127.0.0.1:3000:3000"
+    networks:
+      - wallert-network
+    restart: unless-stopped
+
+  wallertadmin:
+    container_name: wallertadmin
+    image: ${WALLERTADMIN_IMAGE:-latest}
+    networks:
+      - wallert-network
+      - public-network
+    ports:
+      - "80:80"
+      - "443:443"
+    restart: unless-stopped
+
+networks:
+  wallert-network:
+  public-network:

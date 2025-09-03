@@ -1,0 +1,4 @@
+./node_modules
+./development/postgres_data
+./development/logs
+dist

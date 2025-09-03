@@ -1,0 +1,40 @@
+version: '3.9'
+
+services:
+  wallert_db_service:
+    container_name: ${PG_SRV_CONT_NAME}
+    image: postgres:12
+    env_file:
+      - ../../environments/.env.local.${APP_ENV}
+    environment:
+      PGDATA: ../../development/${PG_SRV_VLM_HOST_PATH}
+    volumes:
+      - ../../development/${PG_SRV_VLM_HOST_PATH}:/${PG_SRV_VLM_CONT_PATH}
+    ports:
+      - "${PG_SRV_HOST_PORT}:${PG_SRV_CONT_PORT}"
+    networks:
+      - ${APP_NET_NAME}
+    restart: unless-stopped
+
+  wallert_api_service:
+    container_name: ${API_SRV_CONT_NAME}
+    image: ${API_SRV_IMG_NAME}
+    depends_on:
+      - wallert_db_service
+    build:
+      context: ../..
+      dockerfile: ./deployments/dockerfiles/${APP_ENV}.dockerfile
+    command: sh -c "yarn sequelize-cli db:migrate && yarn start:dev"
+    env_file:
+      - ../../environments/.env.local.${APP_ENV}
+    ports:
+      - ${API_SRV_HOST_PORT}:${API_SRV_CONT_PORT}
+    volumes:
+      - ../../development/logs:/var/log/apps/wallert/
+      - ../../:/usr/src/app
+    networks:
+      - ${APP_NET_NAME}
+    restart: unless-stopped
+
+networks:
+  wallert-network:

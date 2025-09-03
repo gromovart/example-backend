@@ -1,0 +1,103 @@
+image: docker:20.10.7
+variables:
+  DOCKER_TLS_CERTDIR: "/certs"
+  DOCKER_DRIVER: overlay2
+  IMAGE: "$CI_REGISTRY/$CI_PROJECT_NAMESPACE/$CI_PROJECT_NAME"
+  TAG: "$CI_COMMIT_REF_NAME"
+
+services:
+  - docker:20.10.7-dind
+
+before_script:
+  - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+  - docker pull $IMAGE:latest || true
+
+after_script:
+  - docker logout
+
+build-docker-staging:
+  stage: build
+  tags:
+    - linux
+  only:
+    - develop
+  variables:
+    BASE_API_URL: "${BASE_API_URL_STAGE}"    
+  script:
+    - echo BASE_API_URL=${BASE_API_URL} > .env    
+    - docker build --cache-from ${IMAGE}:latest -t ${IMAGE}:$TAG .
+    - docker tag ${IMAGE}:$TAG ${IMAGE}:latest
+    - docker push ${IMAGE}:${TAG}
+    - docker push ${IMAGE}:latest
+
+build-docker-prod:
+  stage: build
+  tags:
+    - linux
+  only:
+    - main
+  variables:
+    BASE_API_URL: "${BASE_API_URL_PROD}"
+  script:
+    - echo BASE_API_URL=${BASE_API_URL} > .env    
+    - docker build --cache-from ${IMAGE}:latest -t ${IMAGE}:$TAG .
+    - docker tag ${IMAGE}:$TAG ${IMAGE}:latest
+    - docker push ${IMAGE}:${TAG}
+    - docker push ${IMAGE}:latest
+
+deploy-staging:
+  stage: deploy
+  tags:
+    - linux
+  only:
+    - develop
+  variables:
+    HOST: ${STAGE_HOST}
+  image: alpine:3.15.4
+  dependencies: 
+    - build-docker-staging
+  before_script:
+    - 'command -v ssh-agent >/dev/null || ( apk --update add openssh-client )'
+    - mkdir -p ~/.ssh
+    - chmod 700 ~/.ssh
+    - eval $(ssh-agent -s)
+    - echo "${SSH_PROD_PRIVATE_KEY}" | tr -d '\r' | ssh-add -
+  script: |
+    scp -o StrictHostKeyChecking=no docker-compose.yml ${CI_USER}@${HOST}:/srv/wallert/docker-compose.yml
+    ssh -o StrictHostKeyChecking=no ${CI_USER}@${HOST} bash << EOF
+      docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+      docker pull $IMAGE:$TAG
+      export WALLERTAPI_IMAGE=$IMAGE:$TAG
+      cd /srv/wallert/
+      docker-compose up -d postgres wallertapi
+    EOF
+
+
+deploy-prod:
+  stage: deploy
+  tags:
+    - linux
+  when: manual
+  only:
+    - tags
+    - main
+  variables:
+    HOST: ${PROD_HOST}
+  image: alpine:3.15.4
+  dependencies: 
+    - build-docker-prod
+  before_script:
+    - 'command -v ssh-agent >/dev/null || ( apk --update add openssh-client )'
+    - mkdir -p ~/.ssh
+    - chmod 700 ~/.ssh
+    - eval $(ssh-agent -s)
+    - echo "${SSH_PROD_PRIVATE_KEY}" | tr -d '\r' | ssh-add -
+  script: |
+    scp -o StrictHostKeyChecking=no docker-compose.yml ${CI_USER}@${HOST}:/srv/wallert/docker-compose.yml
+    ssh -o StrictHostKeyChecking=no ${CI_USER}@${HOST} bash << EOF
+      docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+      docker pull $IMAGE:$TAG
+      export WALLERTAPI_IMAGE=$IMAGE:$TAG
+      cd /srv/wallert/
+      docker-compose up -d postgres wallertapi
+    EOF
